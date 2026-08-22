@@ -16,36 +16,35 @@ jobs:
       UPSTREAM: https://github.com/marianfoo/mcp-sap-docs.git
       IMAGE: ghcr.io/${{ github.repository_owner }}/mcp-sap-docs
     steps:
-      - name: Speicher auf dem Runner freimachen (Build ist disk-lastig)
+      - name: Repo auschecken (combined/ mit Proxy + Dockerfile)
+        uses: actions/checkout@v4
+
+      - name: Speicher auf dem Runner freimachen
         run: |
-          echo "vorher:"; df -h /
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
           sudo docker image prune -af || true
-          echo "nachher:"; df -h /
+          df -h /
 
-      - name: Upstream mcp-sap-docs holen
-        run: |
-          git clone --depth 1 "$UPSTREAM" src
-          ls -la src/Dockerfile
-
-      - name: Image-Name kleinschreiben (GHCR verlangt lowercase)
+      - name: Image-Name kleinschreiben
         id: img
         run: echo "ref=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Build (semantic, Embeddings an)
-        working-directory: src
-        run: docker build --build-arg BUILD_EMBEDDINGS=true -t "${{ steps.img.outputs.ref }}:semantic" .
+      - name: Upstream holen
+        run: git clone --depth 1 "$UPSTREAM" src
 
-      - name: GRÖSSE MESSEN
-        run: |
-          echo "=== Größe (Bytes) ==="
-          docker image inspect "${{ steps.img.outputs.ref }}:semantic" --format '{{.Size}}'
-          echo "=== lesbar ==="
-          docker images "${{ steps.img.outputs.ref }}"
-          echo "=== Disk nach Build ==="; df -h /
+      - name: Semantic-Image bauen (aus Upstream)
+        run: docker build --build-arg BUILD_EMBEDDINGS=true -t "${{ steps.img.outputs.ref }}:semantic" src
+
+      - name: Combined-Image bauen (Auth-Proxy + Docs in einem Container)
+        run: docker build -t "${{ steps.img.outputs.ref }}:combined" combined
+
+      - name: GROESSEN
+        run: docker images "${{ steps.img.outputs.ref }}"
 
       - name: GHCR-Login
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Push nach GHCR
-        run: docker push "${{ steps.img.outputs.ref }}:semantic"
+      - name: Push (semantic + combined)
+        run: |
+          docker push "${{ steps.img.outputs.ref }}:semantic"
+          docker push "${{ steps.img.outputs.ref }}:combined"
