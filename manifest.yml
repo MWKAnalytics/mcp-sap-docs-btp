@@ -1,0 +1,22 @@
+applications:
+  - name: mcp-sap-docs
+    docker:
+      image: ghcr.io/mwkanalytics/mcp-sap-docs:combined
+    memory: 2048M
+    disk_quota: 10240M
+    instances: 1
+    command: '(cd /app && PORT=3123 node dist/src/streamable-http-server.js) & exec node /gw/server.js'
+    timeout: 240
+    health-check-type: http
+    health-check-http-endpoint: /health
+    health-check-invocation-timeout: 10
+    routes:
+      - route: mcp-sap-docs-armacell.cfapps.eu10-004.hana.ondemand.com
+    env:
+      NODE_ENV: production
+      MCP_VARIANT: sap-docs
+      MCP_HOST: "0.0.0.0"
+      MCP_PRELOAD_EMBEDDINGS: "true"
+      LOG_FORMAT: json
+      LOG_LEVEL: INFO
+      BACKEND_URL: http://127.0.0.1:3123
