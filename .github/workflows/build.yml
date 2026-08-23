@@ -2,6 +2,8 @@ name: build-mcp-sap-docs
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 0'   # jeden Sonntag 04:00 UTC (~06:00 MESZ)
   push:
     branches: [ main ]
 
@@ -16,7 +18,7 @@ jobs:
       UPSTREAM: https://github.com/marianfoo/mcp-sap-docs.git
       IMAGE: ghcr.io/${{ github.repository_owner }}/mcp-sap-docs
     steps:
-      - name: Repo auschecken (combined/ mit Proxy + Dockerfile)
+      - name: Repo auschecken (combined/ + manifest.yml)
         uses: actions/checkout@v4
 
       - name: Speicher auf dem Runner freimachen
@@ -32,10 +34,10 @@ jobs:
       - name: Upstream holen
         run: git clone --depth 1 "$UPSTREAM" src
 
-      - name: Semantic-Image bauen (aus Upstream)
+      - name: Semantic-Image bauen
         run: docker build --build-arg BUILD_EMBEDDINGS=true -t "${{ steps.img.outputs.ref }}:semantic" src
 
-      - name: Combined-Image bauen (Auth-Proxy + Docs in einem Container)
+      - name: Combined-Image bauen (Auth-Proxy + Docs)
         run: docker build -t "${{ steps.img.outputs.ref }}:combined" combined
 
       - name: GROESSEN
@@ -48,3 +50,21 @@ jobs:
         run: |
           docker push "${{ steps.img.outputs.ref }}:semantic"
           docker push "${{ steps.img.outputs.ref }}:combined"
+
+      - name: cf CLI installieren (nur für Deploy)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          wget -q -O - https://packages.cloudfoundry.org/debian/cli.cloudfoundry.org.key | sudo gpg --dearmor -o /usr/share/keyrings/cli.cloudfoundry.org.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cli.cloudfoundry.org.gpg] https://packages.cloudfoundry.org/debian stable main" | sudo tee /etc/apt/sources.list.d/cloudfoundry-cli.list
+          sudo apt-get update && sudo apt-get install -y cf8-cli
+
+      - name: Redeploy auf CF (zieht das frische :combined)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          CF_USERNAME: ${{ secrets.CF_USERNAME }}
+          CF_PASSWORD: ${{ secrets.CF_PASSWORD }}
+        run: |
+          cf api https://api.cf.eu10-004.hana.ondemand.com
+          cf auth "$CF_USERNAME" "$CF_PASSWORD"
+          cf target -o "ARMACELL GmbH_shared-lmqn2m1k" -s mcp-tools
+          cf push -f manifest.yml
